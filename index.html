@@ -12,11 +12,24 @@
 
   <!-- BARRA SUPERIOR -->
   <div class="topbar">
-    <label>Video: <input type="file" id="video-input" accept="video/*" /></label>
-    <label>SRT: <input type="file" id="srt-input" accept=".srt" /></label>
+    <button class="btn-cloud" id="btn-cloud" type="button" title="Alternar entre archivos locales y Google Drive">☁ Nube</button>
+
+    <div class="source-group" id="local-source-group">
+      <label>Video: <input type="file" id="video-input" accept="video/*" /></label>
+      <label>SRT: <input type="file" id="srt-input" accept=".srt" /></label>
+      <label class="saga-folder-label">Carpeta (Saga / Serie): <input type="file" id="saga-folder-input" webkitdirectory directory multiple /></label>
+    </div>
+
+    <div class="source-group" id="cloud-source-group" style="display:none">
+      <label>Video (Drive): <button type="button" class="btn-cloud-pick" id="btn-cloud-pick-video">☁ Elegir video</button></label>
+      <label>SRT (Drive): <button type="button" class="btn-cloud-pick" id="btn-cloud-pick-srt">☁ Elegir SRT</button></label>
+      <label>Carpeta (Drive): <button type="button" class="btn-cloud-pick" id="btn-cloud-pick-folder">☁ Elegir carpeta</button></label>
+    </div>
+
     <button class="btn-seek" id="btn-back10">← 10s</button>
     <button class="btn-seek" id="btn-fwd10">10s →</button>
     <button class="btn-sync" id="btn-sync">⇄ Sincronizar</button>
+    <button class="btn-continuous" id="btn-continuous" type="button" title="Reproducir sin pausas ni traducciones (solo subtítulos)">▶ Continuo</button>
   </div>
 
   <!-- BARRA DE DESFASE INICIAL -->
@@ -114,6 +127,20 @@
 
       <!-- SUBTÍTULO -->
       <div class="subtitle-overlay" id="subtitle-overlay"></div>
+
+      <!-- BARRA MODO SAGA / SERIE -->
+      <div class="saga-bar" id="saga-bar">
+        <span class="saga-badge" id="saga-badge">LISTA</span>
+        <span class="saga-counter" id="saga-counter">0 / 0</span>
+        <select id="saga-select" class="saga-select" aria-label="Seleccionar video de la carpeta"></select>
+        <span class="saga-meta" id="saga-meta"></span>
+        <div class="saga-nav">
+          <button id="btn-saga-restart" class="btn-saga-restart" type="button" title="Reiniciar video desde 0:00">↺ 0:00</button>
+          <button id="btn-saga-prev" class="btn-saga-nav" type="button">← Anterior</button>
+          <button id="btn-saga-next" class="btn-saga-nav" type="button">Siguiente →</button>
+          <button id="btn-saga-clear" class="btn-saga-clear" type="button" title="Cerrar lista">✕</button>
+        </div>
+      </div>
     </div>
 
   </div>
@@ -125,7 +152,7 @@
       <span id="explanation-text-1">—</span>
     </div>
     <div class="explanation-block">
-      <span class="explanation-label">Explicacion 2 (Haiku):</span>
+      <span class="explanation-label">Explicacion 2 (Gemini):</span>
       <span id="explanation-text-2">—</span>
     </div>
     <div class="explanation-block">
@@ -147,6 +174,77 @@
     </div>
   </div>
 
+  <!-- MODAL NUBE (GOOGLE DRIVE) -->
+  <div class="cloud-modal-backdrop" id="cloud-modal" aria-hidden="true">
+    <div class="cloud-modal" role="dialog" aria-modal="true" aria-labelledby="cloud-modal-title">
+      <div class="cloud-modal-header">
+        <div class="cloud-modal-title-group">
+          <span class="cloud-modal-icon" aria-hidden="true">☁</span>
+          <h2 id="cloud-modal-title">Google Drive</h2>
+          <span class="cloud-user-pill" id="cloud-user-email" style="display:none"></span>
+        </div>
+        <div class="cloud-modal-header-actions">
+          <button type="button" class="btn-cloud-secondary" id="btn-cloud-logout" style="display:none">Cerrar sesión</button>
+          <button type="button" class="btn-cloud-close" id="btn-cloud-close" title="Cerrar">✕</button>
+        </div>
+      </div>
+
+      <!-- Vista de inicio de sesión -->
+      <div class="cloud-auth-view" id="cloud-auth-view">
+        <p class="cloud-auth-desc">
+          Conecta tu cuenta de Google para explorar carpetas y reproducir videos con sus subtítulos <code>.srt</code> directamente desde Google Drive.
+        </p>
+        <p class="cloud-auth-error" id="cloud-auth-error" style="display:none"></p>
+        <button type="button" class="gsi-material-button" id="btn-google-signin">
+          <div class="gsi-material-button-state"></div>
+          <div class="gsi-material-button-content-wrapper">
+            <div class="gsi-material-button-icon">
+              <svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" style="display: block;">
+                <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"></path>
+                <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"></path>
+                <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"></path>
+                <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"></path>
+                <path fill="none" d="M0 0h48v48H0z"></path>
+              </svg>
+            </div>
+            <span class="gsi-material-button-contents">Sign in with Google</span>
+            <span style="display: none;">Sign in with Google</span>
+          </div>
+        </button>
+      </div>
+
+      <!-- Vista del explorador de Drive -->
+      <div class="cloud-browser-view" id="cloud-browser-view" style="display:none">
+        <div class="cloud-toolbar">
+          <div class="cloud-root-tabs">
+            <button type="button" class="cloud-tab active" id="tab-drive-my">Mi Unidad</button>
+            <button type="button" class="cloud-tab" id="tab-drive-shared">Compartidos</button>
+          </div>
+          <form class="cloud-search-form" id="cloud-search-form">
+            <input type="text" id="cloud-search-input" class="cloud-search-input" placeholder="Buscar carpeta, video o .srt..." />
+            <button type="submit" class="btn-cloud-secondary">Buscar</button>
+          </form>
+        </div>
+
+        <div class="cloud-path-bar">
+          <div class="cloud-breadcrumbs" id="cloud-breadcrumbs"></div>
+          <button type="button" class="btn-cloud-use-folder" id="btn-cloud-use-folder" disabled>
+            ▶ Usar esta carpeta (Saga / Serie)
+          </button>
+        </div>
+
+        <div class="cloud-status" id="cloud-status"></div>
+
+        <div class="cloud-list" id="cloud-list"></div>
+
+        <div class="cloud-footer">
+          <span class="cloud-hint">Haz clic en una carpeta para abrirla, o elige un video / archivo .srt directamente. Si un video tiene un .srt con el mismo nombre en la carpeta, se cargará automáticamente.</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script src="app.js"></script>
+  <script type="module" src="drive.js"></script>
 </body>
 </html>

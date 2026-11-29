@@ -1,0 +1,8 @@
+{
+  "name": "English",
+  "description": "Personal English learning app with movie subtitles and AI translation",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
