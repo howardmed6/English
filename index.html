@@ -6,7 +6,7 @@
   <title>English</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=20261129" />
 </head>
 <body>
 
@@ -129,7 +129,7 @@
       <div class="subtitle-overlay" id="subtitle-overlay"></div>
 
       <!-- BARRA MODO SAGA / SERIE -->
-      <div class="saga-bar" id="saga-bar">
+      <div class="saga-bar" id="saga-bar" hidden>
         <span class="saga-badge" id="saga-badge">LISTA</span>
         <span class="saga-counter" id="saga-counter">0 / 0</span>
         <select id="saga-select" class="saga-select" aria-label="Seleccionar video de la carpeta"></select>
@@ -175,7 +175,7 @@
   </div>
 
   <!-- MODAL NUBE (GOOGLE DRIVE) -->
-  <div class="cloud-modal-backdrop" id="cloud-modal" aria-hidden="true">
+  <div class="cloud-modal-backdrop" id="cloud-modal" aria-hidden="true" hidden>
     <div class="cloud-modal" role="dialog" aria-modal="true" aria-labelledby="cloud-modal-title">
       <div class="cloud-modal-header">
         <div class="cloud-modal-title-group">
@@ -244,7 +244,7 @@
     </div>
   </div>
 
-  <script src="app.js"></script>
-  <script type="module" src="drive.js"></script>
+  <script src="app.js?v=20261129"></script>
+  <script type="module" src="drive.js?v=20261129"></script>
 </body>
 </html>

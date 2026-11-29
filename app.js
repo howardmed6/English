@@ -1,4 +1,6 @@
 const TRANSLATE_API_URL = '/api/translate';
+const FALLBACK_WORKER_URL = 'https://english-translator.howardmed7.workers.dev';
+let activeTranslateUrl = TRANSLATE_API_URL;
 
 let subtitles = [];
 let currentSubIndex = -1;
@@ -273,6 +275,36 @@ function setCachedTranslation(text, data) {
 
 loadPersistentTranslationCache();
 
+async function postTranslate(payload) {
+  const attempt = async (url) => {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const contentType = res.headers.get('content-type') || '';
+    const isJson = contentType.includes('application/json');
+    const data = isJson ? await res.json().catch(() => ({})) : {};
+    return { res, data, isJson };
+  };
+
+  let { res, data, isJson } = await attempt(activeTranslateUrl);
+
+  // En Firebase Hosting estático no existe /api/translate: cambiar automáticamente al Worker
+  if (
+    activeTranslateUrl === TRANSLATE_API_URL &&
+    (res.status === 404 || res.status === 405 || (!res.ok && !isJson))
+  ) {
+    activeTranslateUrl = FALLBACK_WORKER_URL;
+    ({ res, data } = await attempt(activeTranslateUrl));
+  }
+
+  if (!res.ok) {
+    throw new Error(data.error || `Error del servidor (${res.status})`);
+  }
+  return data;
+}
+
 async function translateSubtitle(text) {
   const key = normalizeSubKey(text);
   if (inFlightTranslations.has(key)) {
@@ -280,15 +312,7 @@ async function translateSubtitle(text) {
   }
 
   const promise = (async () => {
-    const res = await fetch(TRANSLATE_API_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ subtitle: text })
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new Error(data.error || `Error del servidor (${res.status})`);
-    }
+    const data = await postTranslate({ subtitle: text });
     setCachedTranslation(text, data);
     return data;
   })().finally(() => {
@@ -300,15 +324,7 @@ async function translateSubtitle(text) {
 }
 
 async function translateSubtitlesBatch(texts) {
-  const res = await fetch(TRANSLATE_API_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ subtitles: texts })
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(data.error || `Error del servidor (${res.status})`);
-  }
+  const data = await postTranslate({ subtitles: texts });
   return Array.isArray(data.items) ? data.items : [];
 }
 
@@ -1067,9 +1083,11 @@ function renderSagaSelectOptions() {
 function updateSagaUI() {
   if (sagaItems.length === 0 || sagaIndex < 0) {
     sagaBar.classList.remove('active');
+    sagaBar.hidden = true;
     return;
   }
   const item = sagaItems[sagaIndex];
+  sagaBar.hidden = false;
   sagaBar.classList.add('active');
   sagaCounter.textContent = `${sagaIndex + 1} / ${sagaItems.length}`;
   sagaSelect.value = String(sagaIndex);
@@ -1181,10 +1199,12 @@ async function loadSagaItem(index, options = {}) {
         ? window.CloudDrive.fetchSrtText(item.driveSrtId)
         : Promise.resolve(null);
 
-      const [streamUrl, srtText] = await Promise.all([streamPromise, srtPromise]);
+      const [streamResult, srtText] = await Promise.all([streamPromise, srtPromise]);
       if (token !== sagaLoadToken) return;
 
-      setPlayerVideoUrl(streamUrl, false);
+      const streamUrl = typeof streamResult === 'string' ? streamResult : streamResult.url;
+      const isObjUrl = typeof streamResult === 'object' && Boolean(streamResult?.isObjectUrl);
+      setPlayerVideoUrl(streamUrl, isObjUrl);
 
       if (srtText !== null) {
         subtitles = parseSRT(srtText);
@@ -1273,6 +1293,7 @@ btnSagaClear.addEventListener('click', () => {
   sagaFolderInput.value = '';
   sagaSelect.innerHTML = '';
   sagaBar.classList.remove('active');
+  sagaBar.hidden = true;
 });
 
 // ── PUENTE PARA MÓDULO GOOGLE DRIVE (drive.js) ─────────────────────────────
@@ -1314,10 +1335,12 @@ window.EnglishApp = {
     try {
       const streamPromise = window.CloudDrive.createStreamUrl(id);
       const srtPromise = srtId ? window.CloudDrive.fetchSrtText(srtId) : Promise.resolve(null);
-      const [streamUrl, srtText] = await Promise.all([streamPromise, srtPromise]);
+      const [streamResult, srtText] = await Promise.all([streamPromise, srtPromise]);
       if (token !== sagaLoadToken) return;
 
-      setPlayerVideoUrl(streamUrl, false);
+      const streamUrl = typeof streamResult === 'string' ? streamResult : streamResult.url;
+      const isObjUrl = typeof streamResult === 'object' && Boolean(streamResult?.isObjectUrl);
+      setPlayerVideoUrl(streamUrl, isObjUrl);
       const resumeSuffix = willResume ? ` · Retomado en ${formatTime(savedTime)}` : '';
 
       if (srtText !== null) {

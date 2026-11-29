@@ -95,9 +95,20 @@ async function ensureFirebaseInit() {
   if (auth) return auth;
   if (!initPromise) {
     initPromise = (async () => {
-      const res = await fetch('/api/firebase-config');
+      let res = await fetch('/api/firebase-config');
+      if (!res.ok) {
+        res = await fetch('/firebase-applet-config.json');
+      }
       if (!res.ok) throw new Error('No se pudo cargar la configuración de autenticación.');
-      const firebaseConfig = await res.json();
+      const rawConfig = await res.json();
+      const firebaseConfig = {
+        apiKey: rawConfig.apiKey,
+        authDomain: rawConfig.authDomain,
+        projectId: rawConfig.projectId,
+        storageBucket: rawConfig.storageBucket,
+        messagingSenderId: rawConfig.messagingSenderId,
+        appId: rawConfig.appId
+      };
       const app = initializeApp(firebaseConfig);
       auth = getAuth(app);
       provider = new GoogleAuthProvider();
@@ -119,7 +130,10 @@ async function ensureFirebaseInit() {
       });
 
       return auth;
-    })();
+    })().catch(err => {
+      initPromise = null;
+      throw err;
+    });
   }
   return initPromise;
 }
@@ -165,6 +179,7 @@ function setStatus(msg, isError = false) {
 function openCloudModal(mode = pickerMode) {
   pickerMode = mode;
   updateModalModeUI();
+  cloudModal.hidden = false;
   cloudModal.classList.add('open');
   cloudModal.setAttribute('aria-hidden', 'false');
   showAuthError('');
@@ -186,6 +201,7 @@ function openCloudModal(mode = pickerMode) {
 function closeCloudModal() {
   cloudModal.classList.remove('open');
   cloudModal.setAttribute('aria-hidden', 'true');
+  cloudModal.hidden = true;
 }
 
 function handleAuthExpired(message = 'Tu sesión de Google expiró. Vuelve a iniciar sesión para continuar.') {
@@ -574,11 +590,29 @@ async function createStreamUrl(fileId) {
     handleAuthExpired();
     throw new Error('Sesión de Google expirada.');
   }
-  if (!res.ok) {
-    throw new Error(`No se pudo iniciar el streaming (${res.status}).`);
+  if (res.ok) {
+    const data = await res.json();
+    return { url: data.streamUrl, isObjectUrl: false };
   }
-  const data = await res.json();
-  return data.streamUrl;
+  // En hosting estático (sin Express) no existe /api/drive/stream-session: descargar blob con Bearer token
+  if (res.status === 404 || res.status === 405) {
+    const driveRes = await fetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`,
+      {
+        headers: { Authorization: `Bearer ${cachedAccessToken}` }
+      }
+    );
+    if (driveRes.status === 401) {
+      handleAuthExpired();
+      throw new Error('Sesión de Google expirada.');
+    }
+    if (!driveRes.ok) {
+      throw new Error(`No se pudo descargar el video desde Google Drive (${driveRes.status}).`);
+    }
+    const blob = await driveRes.blob();
+    return { url: URL.createObjectURL(blob), isObjectUrl: true };
+  }
+  throw new Error(`No se pudo iniciar el streaming (${res.status}).`);
 }
 
 async function fetchSrtText(fileId) {
@@ -655,6 +689,8 @@ btnGoogleSignIn.addEventListener('click', async () => {
       showAuthError('Inicio de sesión cancelado.');
     } else if (err?.code === 'auth/popup-blocked') {
       showAuthError('El navegador bloqueó la ventana emergente. Permite popups e intenta de nuevo.');
+    } else if (err?.code === 'auth/unauthorized-domain') {
+      showAuthError(`Este dominio (${window.location.hostname}) no está autorizado en Firebase Auth. Agrégalo en Firebase Console > Authentication > Settings > Authorized domains.`);
     } else {
       showAuthError(err?.message || 'Error al iniciar sesión con Google.');
     }

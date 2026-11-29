@@ -4,6 +4,12 @@
     "ignore": [
       "firebase.json",
       "worker/**",
+      "server.js",
+      "package.json",
+      "package-lock.json",
+      "bun.lock",
+      "metadata.json",
+      "public/**",
       "**/.*",
       "**/node_modules/**"
     ]
