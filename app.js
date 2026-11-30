@@ -200,12 +200,14 @@ function timeToSeconds(t) {
 // ── CACHE PERSISTENTE (localStorage) Y PREFETCH EN LOTE ────────────────────
 const TRANSLATION_CACHE_STORAGE_KEY = 'english_translation_cache_v1';
 const MAX_PERSISTED_TRANSLATIONS = 1500;
-const PREFETCH_AHEAD = 5;
+const PREFETCH_BATCH_SIZE = 8;
+const PREFETCH_LOW_WATER = 2;
 
 const translationCache = new Map();
 // Rastrea promesas en curso por texto normalizado para no duplicar llamadas
 const inFlightTranslations = new Map();
 let cacheFlushTimer = null;
+let prefetchCooldownUntil = 0;
 
 function normalizeSubKey(text) {
   return String(text || '').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -300,7 +302,13 @@ async function postTranslate(payload) {
   }
 
   if (!res.ok) {
-    throw new Error(data.error || `Error del servidor (${res.status})`);
+    if (res.status === 429) {
+      const retryAfterSec = parseInt(res.headers.get('retry-after') || '', 10) || Number(data?.detail?.retryAfter) || 15;
+      prefetchCooldownUntil = Date.now() + Math.min(Math.max(retryAfterSec, 10), 300) * 1000;
+    }
+    const err = new Error(data.error || `Error del servidor (${res.status})`);
+    err.status = res.status;
+    throw err;
   }
   return data;
 }
@@ -328,13 +336,13 @@ async function translateSubtitlesBatch(texts) {
   return Array.isArray(data.items) ? data.items : [];
 }
 
-// Traduce en background los próximos PREFETCH_AHEAD subtítulos en 1 sola llamada por lote
-function prefetchAhead(fromIdx) {
+// Dispara 1 sola petición de lote con hasta PREFETCH_BATCH_SIZE subtítulos sin cachear desde startIdx
+function dispatchBatchFrom(startIdx) {
   const batchTexts = [];
   const batchKeys = [];
   const seenKeys = new Set();
 
-  for (let i = fromIdx + 1; i <= fromIdx + PREFETCH_AHEAD && i < subtitles.length; i++) {
+  for (let i = startIdx; i < subtitles.length && batchTexts.length < PREFETCH_BATCH_SIZE; i++) {
     const text = subtitles[i]?.text;
     if (!text) continue;
     const key = normalizeSubKey(text);
@@ -389,6 +397,31 @@ function prefetchAhead(fromIdx) {
         inFlightTranslations.delete(key);
       }
     });
+}
+
+// Prefetch en bloques reales: solo pide un nuevo lote de 8 cuando quedan <= 2 subtítulos listos adelante
+function prefetchAhead(fromIdx) {
+  if (Date.now() < prefetchCooldownUntil) return;
+
+  let readyAhead = 0;
+  let firstMissingIdx = -1;
+
+  for (let i = fromIdx + 1; i < subtitles.length && i <= fromIdx + PREFETCH_BATCH_SIZE; i++) {
+    const text = subtitles[i]?.text;
+    if (!text) continue;
+    const key = normalizeSubKey(text);
+    if (!key) continue;
+    if (translationCache.has(key) || inFlightTranslations.has(key)) {
+      readyAhead++;
+    } else {
+      if (firstMissingIdx === -1) firstMissingIdx = i;
+      break;
+    }
+  }
+
+  if (firstMissingIdx !== -1 && readyAhead <= PREFETCH_LOW_WATER) {
+    dispatchBatchFrom(firstMissingIdx);
+  }
 }
 
 // ── RENDER ─────────────────────────────────────────────────────────────────
@@ -537,15 +570,19 @@ async function handleSubtitle(sub, idx) {
   player.pause();
   showSubtitle(sub.text);
 
-  // Lanzar prefetch de los próximos 5 en background
-  prefetchAhead(idx);
-
   try {
     let data = getCachedTranslation(sub.text);
-    if (!data) {
-      // No está en cache → mostrar loading y esperar API (o promesa de lote en curso)
+    if (data) {
+      // Ya está en cache → rellenar bloque adelante solo si quedan pocos listos
+      prefetchAhead(idx);
+    } else {
+      // No está en cache → incluir este subtítulo + los siguientes 7 en UNA sola llamada
       showLoading();
-      data = await translateSubtitle(sub.text);
+      const key = normalizeSubKey(sub.text);
+      if (!inFlightTranslations.has(key)) {
+        dispatchBatchFrom(idx);
+      }
+      data = await (inFlightTranslations.get(key) || translateSubtitle(sub.text));
       hideLoading();
     }
     renderWords(data.words);

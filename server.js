@@ -21,7 +21,7 @@ app.use(express.json({ limit: '64kb' }));
 // - 1 sola llamada JSON unificada (en lugar de 2-4 llamadas por subtitulo)
 // - Soporte de lotes (hasta 6 subtitulos en una sola peticion) para el prefetch
 const MAX_WORDS = 100;
-const MAX_BATCH_SIZE = 6;
+const MAX_BATCH_SIZE = 10;
 const GEMINI_MODEL = 'gemini-3.1-flash-lite';
 
 const UNIFIED_SINGLE_PROMPT = `Eres un profesor de ingles para hispanohablantes. Recibiras un subtitulo en ingles y devolveras JSON con:
@@ -161,13 +161,16 @@ function handleGeminiError(err, res) {
       error: 'Error de autenticacion con Google Gemini. Verifica tu clave en Settings > Secrets.'
     });
   }
-  if (status === 429) {
+  if (status === 429 || String(err?.message || '').includes('RESOURCE_EXHAUSTED')) {
+    const isDaily = /per day|RequestsPerDay/i.test(String(err?.message || ''));
     return res.status(429).json({
-      error: 'Limite de solicitudes de Google Gemini alcanzado. Intenta de nuevo en unos segundos.'
+      error: isDaily
+        ? 'Límite diario gratuito de Google Gemini alcanzado. Puedes activar facturación en Settings > Secrets para aumentar tu cuota.'
+        : 'Demasiadas solicitudes por minuto a Google Gemini. Espera unos segundos y vuelve a intentar.'
     });
   }
   return res.status(502).json({
-    error: 'Error al traducir con Google Gemini.',
+    error: 'Error temporal al traducir con Google Gemini.',
     detail: err?.message || null
   });
 }

@@ -5,5 +5,8 @@ compatibility_date = "2026-07-06"
 [observability]
 enabled = true
 
-# Secret configurado en Cloudflare (no guardar valores aquí):
-# - GEMINI_API_KEY
+# Secrets configurados en Cloudflare (no guardar valores aquí):
+# - GCP_CLIENT_EMAIL
+# - GCP_PRIVATE_KEY
+# - GCP_PROJECT_ID
+# - GEMINI_API_KEY (respaldo opcional)
